@@ -337,6 +337,49 @@ mod tests {
         }
     }
 
+    /// Every runtime shader of ours, as `crate::selftest` lists them.
+    fn runtime_shaders() -> Vec<(String, windows::core::PCSTR, windows::core::PCSTR)> {
+        use windows::core::s;
+        let mut all = vec![
+            (crate::compose::SOURCE.to_owned(), s!("vs"), s!("vs_5_1")),
+            (crate::compose::SOURCE.to_owned(), s!("ps"), s!("ps_5_1")),
+            (crate::host::PLANE_CORNERS.to_owned(), s!("corner"), s!("vs_5_1")),
+            (crate::host::PLANE_STEPS.to_owned(), s!("plane"), s!("ps_5_1")),
+            (crate::host::PLANE_FLOATS.to_owned(), s!("plane"), s!("ps_5_1")),
+            (crate::host::CARD_COMPARE.to_owned(), s!("main"), s!("cs_5_1")),
+            (crate::host::upcheck::SOURCE.to_owned(), s!("main"), s!("cs_5_1")),
+            (crate::host::send::SCATTER.to_owned(), s!("main"), s!("cs_5_1")),
+            (crate::host::awake::COUNT.to_owned(), s!("main"), s!("cs_5_1")),
+        ];
+        for source in [crate::indirect::SOURCE, crate::indirect::batch::SOURCE] {
+            all.push((format!("#define WIDEST 65535u\n#define REST 0\n{source}"), s!("main"), s!("cs_5_1")));
+        }
+        for (part, entry) in [("KEEP", s!("keep")), ("KEEP", s!("mean")), ("PLACE", s!("place")), ("GATHER", s!("gather")), ("RAISE", s!("raise")), ("AIR", s!("clear_air"))] {
+            all.push((format!("#define {part}\n{}", crate::ambient::SOURCE), entry, s!("cs_5_1")));
+        }
+        all
+    }
+
+    /// The Wine path checked with Microsoft's compiler, no GPU needed: every
+    /// runtime shader rewritten for Wine's compiler still compiles, and its
+    /// root signature string serializes (as the host builds it under Wine).
+    #[test]
+    fn the_wine_rewrites_compile_and_their_root_signatures_serialize() {
+        for (source, entry, target) in runtime_shaders() {
+            // SAFETY: `s!` literals.
+            let name = unsafe { format!("{}/{}", entry.to_string().unwrap(), target.to_string().unwrap()) };
+            super::once(&source, entry, target).unwrap_or_else(|e| panic!("{name} as written: {}", e.1));
+            if let Some(portable) = victory_compat::hlsl::wine_portable(&source) {
+                assert!(!portable.contains("[RootSignature"), "{name}");
+                super::once(&portable, entry, target).unwrap_or_else(|e| panic!("{name} rewritten: {}\n{portable}", e.1));
+            }
+            if let Some(string) = victory_compat::rootsig::string_in(&source) {
+                let rs = victory_compat::rootsig::parse(&string).unwrap_or_else(|e| panic!("{name}: {e}"));
+                super::serialize(&rs).unwrap_or_else(|e| panic!("{name}: {string}: {e}"));
+            }
+        }
+    }
+
     #[test]
     fn the_composite_gets_a_root_signature_either_way() {
         let Some(host) = crate::host::host() else {

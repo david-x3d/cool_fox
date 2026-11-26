@@ -55,6 +55,42 @@ jobs:
       - name: Asset policy
         run: cargo xtask policy
 
+  windows-tests:
+    name: Windows tests (Microsoft's compiler, WARP)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-tests
+      - name: victory-compat
+        run: cargo test --locked -p victory-compat
+      - name: Host HLSL as written and rewritten for Wine's compiler
+        run: cargo test --locked -p victory-gpu --lib hlsl
+      - name: Build
+        run: cargo build --release --locked -p victory
+      # The runner has no GPU: the device is WARP, so feature checks may
+      # fail; what matters is that every section runs and what it reports.
+      - name: victory diagnose (shaders as written)
+        continue-on-error: true
+        run: target/release/victory.exe diagnose --no-window --out diagnose-native.txt
+      - name: victory diagnose (the Wine path, VICTORY_HLSL_PORTABLE=1)
+        continue-on-error: true
+        env:
+          VICTORY_HLSL_PORTABLE: "1"
+        run: target/release/victory.exe diagnose --no-window --out diagnose-portable.txt
+      - name: victory diagnose (with a window)
+        continue-on-error: true
+        run: target/release/victory.exe diagnose --frames 30 --out diagnose-window.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnose-reports-windows-warp
+          path: diagnose-*.txt
+          if-no-files-found: warn
+
   windows-release:
     name: Windows release (native MSVC)
     runs-on: windows-latest
