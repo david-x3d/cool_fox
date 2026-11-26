@@ -100,6 +100,12 @@ mod texback;
 
 #[cfg(windows)]
 pub use host::on_failure;
+/// Notes a top-level window the title made (the runtime's CreateWindowEx):
+/// the swap chain goes on the newest of them that is visible.
+#[cfg(windows)]
+pub fn note_title_window(hwnd: usize) {
+    host::note_title_window(hwnd);
+}
 
 /// Whether `switch` is on now, if it is one of those `VICTORY_AB` turns on and
 /// off while the title runs (`ab`).

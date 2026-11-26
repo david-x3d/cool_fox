@@ -9371,7 +9371,42 @@ impl Host {
 
 /// A visible top-level window of this process: the one the title made, if
 /// it made one.
+/// Top-level windows the title made, oldest first ([`note_title_window`]).
+static TITLE_WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// See `crate::note_title_window`.
+pub(crate) fn note_title_window(hwnd: usize) {
+    let mut all = TITLE_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|&h| h != hwnd);
+    all.push(hwnd);
+    tracing::debug!(hwnd = format_args!("{hwnd:#x}"), "a top-level window of the title");
+}
+
+/// The window the swap chain goes on: the newest visible top-level window
+/// the title made, else the first visible top-level window of this process.
+/// (Under Wine, a process can have more visible windows than on Windows; a
+/// swap chain on another one leaves the title's window unpainted: white.)
 fn title_window() -> Option<HWND> {
+    {
+        let all = TITLE_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+        for &h in all.iter().rev() {
+            let hwnd = HWND(h as *mut _);
+            // SAFETY: plain queries of a handle that may be stale.
+            if unsafe { IsWindow(Some(hwnd)).as_bool() && IsWindowVisible(hwnd).as_bool() } {
+                tracing::info!(hwnd = format_args!("{h:#x}"), "presenting to the title's own window");
+                return Some(hwnd);
+            }
+        }
+    }
+    let found = any_visible_window();
+    if let Some(h) = found {
+        tracing::info!(hwnd = format_args!("{:#x}", h.0 as usize), "presenting to the first visible window of the process");
+    }
+    found
+}
+
+/// The first visible top-level window of this process, in Z order.
+fn any_visible_window() -> Option<HWND> {
     extern "system" fn visit(hwnd: HWND, found: LPARAM) -> windows::core::BOOL {
         let mut process = 0;
         // SAFETY: a window handle from the enumeration; `found` is ours.

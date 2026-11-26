@@ -118,6 +118,11 @@ pub extern "system" fn CreateWindowExW(
         )
     };
     hook(hwnd);
+    // The presenter puts its swap chain on the title's own top-level
+    // window, not on whichever window of the process comes first.
+    if !hwnd.is_null() && style & wm::WS_CHILD == 0 {
+        victory_gpu::note_title_window(hwnd as usize);
+    }
     hwnd
 }
 
@@ -144,6 +149,11 @@ pub extern "system" fn CreateWindowExA(
         )
     };
     hook(hwnd);
+    // The presenter puts its swap chain on the title's own top-level
+    // window, not on whichever window of the process comes first.
+    if !hwnd.is_null() && style & wm::WS_CHILD == 0 {
+        victory_gpu::note_title_window(hwnd as usize);
+    }
     hwnd
 }
 

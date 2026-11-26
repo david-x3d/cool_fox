@@ -1,0 +1,126 @@
+name: Build
+
+# Builds what users run, as artifacts:
+#   victory-windows-release   native Windows build (MSVC on windows-latest)
+#   victory-proton-release    the same exe cross-compiled on Linux with
+#                             cargo-xwin, packaged with the Proton launcher
+#   victory-proton-diag       the diagnostics build (profile diag), likewise
+# and checks what can be checked without a GPU: the shell scripts, the
+# platform-neutral crates' tests on Linux, and the asset policy.
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The cargo-xwin release the scripts pin (scripts/lib/build-common.sh).
+  CARGO_XWIN_VERSION: "0.24.1"
+
+jobs:
+  checks:
+    name: Linux checks (scripts, compat tests, policy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: checks
+      - name: Shell scripts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck -x -S style scripts/*.sh scripts/lib/*.sh tests/proton-run/*.sh
+          for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Launcher self-test (stub Proton)
+        run: tests/proton-run/selftest.sh
+      - name: victory-compat (root signatures, HLSL rewrite, Wine detection)
+        run: |
+          cargo test --locked -p victory-compat
+          cargo clippy --locked -p victory-compat --all-targets -- -D warnings
+      - name: Shader translator tests (host-independent part)
+        run: cargo test --locked -p victory-shader
+      - name: Asset policy
+        run: cargo xtask policy
+
+  windows-release:
+    name: Windows release (native MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-release
+      - name: Build
+        run: cargo build --release --locked -p victory
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/victory-windows-release"
+          New-Item -ItemType Directory -Force -Path "$out/scripts", "$out/docs" | Out-Null
+          Copy-Item target/release/victory.exe "$out/victory.exe"
+          Copy-Item target/release/victory.exe "$out/victory-3d-rtx-pareto-residency.exe"
+          if (Test-Path target/release/victory.pdb) { Copy-Item target/release/victory.pdb "$out/" }
+          Copy-Item Play-VIctory.cmd, victory.example.toml, README.md, LICENSE "$out/"
+          Copy-Item scripts/play.ps1, scripts/proton-run.sh "$out/scripts/"
+          Copy-Item docs/linux-proton.md, docs/cachyos-quickstart.md, docs/proton-fixes.md "$out/docs/"
+          "commit: $env:GITHUB_SHA`nbuilt: $(Get-Date -Format o)`nrustc: $(rustc --version)`ntarget: x86_64-pc-windows-msvc (native)" | Out-File -Encoding utf8 "$out/BUILDINFO.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-windows-release
+          path: dist/victory-windows-release
+          if-no-files-found: error
+
+  proton:
+    name: Proton ${{ matrix.flavour }} (cargo-xwin on Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [release, diag]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cross tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: proton-${{ matrix.flavour }}
+      - name: cargo-xwin ${{ env.CARGO_XWIN_VERSION }}
+        run: |
+          if ! cargo xwin --version 2>/dev/null | grep -q "$CARGO_XWIN_VERSION"; then
+            cargo install --locked cargo-xwin --version "$CARGO_XWIN_VERSION"
+          fi
+      - name: MSVC CRT and SDK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cargo-xwin
+          key: xwin-${{ env.CARGO_XWIN_VERSION }}-v1
+      - name: Build and package
+        env:
+          # cargo-xwin downloads Microsoft's CRT and SDK; the repository's
+          # owner accepts their licence for CI by running this workflow.
+          XWIN_ACCEPT_LICENSE: "1"
+        run: scripts/build-${{ matrix.flavour }}.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-proton-${{ matrix.flavour }}
+          path: dist/victory-proton-${{ matrix.flavour }}
+          if-no-files-found: error
