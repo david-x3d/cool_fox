@@ -69,6 +69,10 @@ jobs:
         run: cargo test --locked -p victory-compat
       - name: Host HLSL as written and rewritten for Wine's compiler
         run: cargo test --locked -p victory-gpu --lib hlsl
+      # The translator's Windows tests lower whole programs: each one checks
+      # the single returning block dxil-spirv needs (debug assertion).
+      - name: Shader translator (Windows tests)
+        run: cargo test --locked -p victory-shader
       - name: Build
         run: cargo build --release --locked -p victory
       # The runner has no GPU: the device is WARP, so feature checks may

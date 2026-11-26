@@ -16,6 +16,28 @@ runner's WARP adapter). **Nothing was run on an NVIDIA GPU, under Proton, or
 with the title.** Whether the white window is gone is not known until
 `scripts/proton-run.sh diagnose` and a run on the target machine say so.
 
+### CI results (GitHub Actions, run 45789879794, 2026-11-26)
+
+- `victory.exe` cross-compiled and linked with cargo-xwin on Ubuntu, release
+  and diagnostics builds (artifacts `victory-proton-release`,
+  `victory-proton-diag`); the native MSVC build compiled on Windows.
+- On the Windows runner (no GPU: the WARP software adapter, Microsoft's
+  compiler), `victory diagnose` with `VICTORY_HLSL_PORTABLE=1` — the code
+  path Wine takes: every shader compiled from its rewritten source, root
+  signatures built from their strings — passed every check: all 16 host
+  shaders compiled, 9 root signatures built from strings, every pipeline
+  made, and the Series S composite drawn with them read back exactly as
+  expected (`[127, 128, 0, 255]` for red under half-covering green). As
+  written, and with a window: 30 flip-model presents succeeded and the back
+  buffer read back as drawn.
+- Linux: shellcheck, the launcher test against a stub Proton (24 checks),
+  `victory-compat` tests and clippy, the translator's host-independent tests,
+  the asset policy.
+
+This shows the rewritten shaders are valid HLSL that does the same thing and
+that the root signatures built in code match; it does not show that
+vkd3d-shader accepts them, nor anything about NVIDIA or Proton.
+
 ## The white window: what it means and what was found
 
 A window that stays white under Wine is a window nothing was ever presented
