@@ -636,6 +636,7 @@ dependencies = [
  "blake3",
  "clap",
  "memchr",
+ "victory-compat",
  "victory-core",
  "victory-game",
  "victory-hle",
@@ -643,6 +644,13 @@ dependencies = [
  "victory-pe",
  "victory-shader",
  "walkdir",
+]
+
+[[package]]
+name = "victory-compat"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]
@@ -677,6 +685,7 @@ dependencies = [
  "blake3",
  "tempfile",
  "tracing",
+ "victory-compat",
  "victory-formats",
  "victory-pipeline",
  "victory-shader",
@@ -692,6 +701,7 @@ dependencies = [
  "opus-pure",
  "tempfile",
  "tracing",
+ "victory-compat",
  "victory-formats",
  "victory-gpu",
  "victory-loader",
@@ -740,6 +750,7 @@ name = "victory-shader"
 version = "0.1.0"
 dependencies = [
  "thiserror",
+ "victory-compat",
  "windows",
  "windows-sys",
  "zlib-rs",

@@ -1696,6 +1696,11 @@ mod tests {
             v.validate(&mut vs.dxil.clone()).unwrap();
         }
         host.pipeline(&vs, &ps).unwrap();
+        // vkd3d-proton (Wine, Proton) does not check the container hash, so
+        // the refusals below do not happen there (upstream VIctory 4782660).
+        if victory_compat::platform::on_wine() {
+            return;
+        }
         // The runtime checks the container hash: no hash or a wrong one is
         // refused. (Recent runtimes also take sixteen 0x01 bytes, a bypass
         // value; ours works with older ones too.)

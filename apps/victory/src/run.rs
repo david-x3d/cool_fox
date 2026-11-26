@@ -50,6 +50,8 @@ pub fn run(
     if execute {
         check_cpu_features()?;
     }
+    // Which host: Windows, or Wine/Proton (whose workarounds then apply).
+    println!("host           {}", victory_compat::platform::summary());
     // A title that relaunched itself: the old process must be gone first.
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;

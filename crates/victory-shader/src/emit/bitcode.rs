@@ -386,6 +386,11 @@ impl Module {
         }
     }
 
+    /// How many blocks return.
+    pub fn returns(&self) -> usize {
+        self.blocks.iter().filter(|b| matches!(b.term, Some(Term::Ret))).count()
+    }
+
     pub fn new_block(&mut self) -> usize {
         self.blocks.push(Block::default());
         self.blocks.len() - 1

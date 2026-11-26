@@ -9,8 +9,6 @@
 //! CPU to a buffer the card writes, words the card has written since the
 //! start of the frame (which are not what was last put there) stay.
 
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-use windows::Win32::Graphics::Direct3D::ID3DBlob;
 
 use super::*;
 
@@ -152,29 +150,12 @@ impl Player {
         if !on || self.merger.is_some() {
             return Ok(());
         }
-        let mut code: Option<ID3DBlob> = None;
-        // SAFETY: the source and names live through the call; the blob's own
-        // bytes.
+        let code = crate::hlsl::compile(SOURCE, windows::core::s!("main"), windows::core::s!("cs_5_1"))
+            .context("no merge shader")?;
+        let root = crate::hlsl::root_signature(&self.device, &code, SOURCE)?;
+        // SAFETY: the shader's own bytes.
         let (root, pso) = unsafe {
-            D3DCompile(
-                SOURCE.as_ptr().cast(),
-                SOURCE.len(),
-                None,
-                None,
-                None,
-                windows::core::s!("main"),
-                windows::core::s!("cs_5_1"),
-                0,
-                0,
-                &mut code,
-                None,
-            )?;
-            let code = code.context("no merge shader")?;
-            let bytes = std::slice::from_raw_parts(
-                code.GetBufferPointer().cast::<u8>(),
-                code.GetBufferSize(),
-            );
-            let root: ID3D12RootSignature = self.device.CreateRootSignature(0, bytes)?;
+            let bytes = &code[..];
             let pso =
                 self.device
                     .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {

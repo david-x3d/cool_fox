@@ -389,6 +389,13 @@ struct Lower<'a> {
     counters: HashMap<usize, (V, Vec<(V, usize)>)>,
     /// The block a loop stopped by [`LOOP_LIMIT`] leaves the program from.
     abort: Option<usize>,
+    /// The one block that returns: every end of the program branches to
+    /// it, so the function has a single exit, as DXC always emits it.
+    /// dxil-spirv (vkd3d-proton, Proton) cannot structure a loop that is
+    /// left both by a break and by a return: it wrote invalid SPIR-V ("exits
+    /// the loop ... but not via a structured exit"), on which the Vulkan
+    /// driver's pipeline compile crashed (upstream VIctory 45aceea).
+    ret: Option<usize>,
 }
 
 /// Iterations after which a loop is left (per entry into it), unless
@@ -1742,6 +1749,7 @@ impl<'a> Lower<'a> {
             code_table: None,
             counters: HashMap::new(),
             abort: None,
+            ret: None,
         }
     }
 
@@ -2351,7 +2359,8 @@ impl<'a> Lower<'a> {
             let runs = self.s.m.bin(original, Bin::Or, all, inside);
             let (body, done) = (self.s.m.new_block(), self.s.m.new_block());
             self.s.m.terminate(original, Term::CondBr(runs, body, done));
-            self.s.m.terminate(done, Term::Ret);
+            let ret = self.ret_block();
+            self.s.m.terminate(done, Term::Br(ret));
             self.s.entry = body;
         }
         self.find_coherent();
@@ -2435,6 +2444,8 @@ impl<'a> Lower<'a> {
             self.exit(b)?;
         }
         self.fill_phis()?;
+        // One returning block (see `ret`): the form dxil-spirv can structure.
+        debug_assert!(self.s.m.returns() <= 1, "{} returning blocks", self.s.m.returns());
         let user_data = self.user_reads.values().copied().collect();
         self.s.samplers = self.samplers.len() as u32;
         let root_cbvs = self.s.root_cbvs.iter().map(|r| r.0).collect();
@@ -12497,7 +12508,7 @@ impl<'a> Lower<'a> {
                     self.s
                         .op(self.cur, "discard", Attr::NoUnwind, self.s.t.void, 82, &[t]);
                 }
-                Term::Ret
+                Term::Br(self.ret_block())
             }
             LaneExit::Indirect => return Err(unsupported(offset, "an indirect jump")),
         };
@@ -12564,9 +12575,21 @@ impl<'a> Lower<'a> {
             self.s
                 .op(a, "discard", Attr::NoUnwind, self.s.t.void, 82, &[t]);
         }
-        self.s.m.terminate(a, Term::Ret);
+        let r = self.ret_block();
+        self.s.m.terminate(a, Term::Br(r));
         self.abort = Some(a);
         a
+    }
+
+    /// The function's single returning block (see `ret`).
+    fn ret_block(&mut self) -> usize {
+        if let Some(r) = self.ret {
+            return r;
+        }
+        let r = self.s.m.new_block();
+        self.s.m.terminate(r, Term::Ret);
+        self.ret = Some(r);
+        r
     }
 
     /// The DXIL block a branch from IR block `from` to `to` goes to.

@@ -1,0 +1,21 @@
+[package]
+name = "victory-compat"
+description = "Host-platform compatibility: Wine/Proton detection, root signature strings, HLSL that Wine's compiler takes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Platform-neutral on purpose: the parsers and the rewriter are tested on
+# Linux natively (`cargo test -p victory-compat`), without Windows or Wine.
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+] }
+
+[lints]
+workspace = true

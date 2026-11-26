@@ -461,10 +461,26 @@ fn library() -> Option<&'static Library> {
 /// adapter or driver change, damage).
 fn open(device: &ID3D12Device1, blob: Blob) -> Option<Library> {
     let make = |bytes: &[u8]| -> windows::core::Result<ID3D12PipelineLibrary1> {
-        // SAFETY: the bytes outlive the library (kept beside it).
+        // An empty library is asked for with a null blob: the windows crate
+        // passes an empty slice's dangling (non-null) pointer, which
+        // vkd3d-proton refuses with E_INVALIDARG, so under Proton there was
+        // no library and no pipeline was ever kept (upstream VIctory
+        // e5a8c2f). Windows takes either.
+        let data = if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() };
+        let mut library: Option<ID3D12PipelineLibrary> = None;
+        // SAFETY: the bytes outlive the library (kept beside it); the out
+        // pointer is ours and typed by the interface id passed with it.
         unsafe {
-            device.CreatePipelineLibrary::<ID3D12PipelineLibrary>(bytes)?.cast()
+            (Interface::vtable(device).CreatePipelineLibrary)(
+                Interface::as_raw(device),
+                data.cast(),
+                bytes.len(),
+                &ID3D12PipelineLibrary::IID,
+                (&raw mut library).cast(),
+            )
+            .ok()?;
         }
+        library.ok_or_else(windows::core::Error::empty)?.cast()
     };
     if !blob.bytes().is_empty() {
         match make(blob.bytes()) {

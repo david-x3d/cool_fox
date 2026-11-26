@@ -122,11 +122,11 @@ pub(crate) fn start(device: &ID3D12Device, wanted: impl Fn() -> bool + Send + 's
 
 fn run(device: &ID3D12Device, wanted: &dyn Fn() -> bool, stop: &AtomicBool) -> windows::core::Result<()> {
     let code = super::compile(COUNT, windows::core::s!("main"), windows::core::s!("cs_5_1"))?;
-    // SAFETY: plain object creation; the code lives through the calls, the
-    // root signature is inside it. Two closed lists, sent in turn, whose
-    // objects live until what was sent last has run.
+    let root = crate::hlsl::root_signature(device, &code, COUNT)?;
+    // SAFETY: plain object creation; the code lives through the calls. Two
+    // closed lists, sent in turn, whose objects live until what was sent
+    // last has run.
     unsafe {
-        let root: ID3D12RootSignature = device.CreateRootSignature(0, &code)?;
         let pso: ID3D12PipelineState = device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
             pRootSignature: std::mem::transmute_copy(&root),
             CS: D3D12_SHADER_BYTECODE {
