@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 victory-compat.workspace = true
+victory-gpu.workspace = true
 victory-core.workspace = true
 victory-pe.workspace = true
 victory-loader.workspace = true

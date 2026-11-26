@@ -38,7 +38,7 @@ pub(crate) fn on() -> bool {
 /// be alike) and `new` (what the title has there now). Where the two are
 /// equal and the card's word is another one, it is counted, and the first
 /// found is kept: its offset, the card's value, the CPU's.
-const SOURCE: &str = r#"
+pub(crate) const SOURCE: &str = r#"
 #define RS "RootConstants(num32BitConstants=5, b0), SRV(t0), SRV(t1), UAV(u0)"
 cbuffer Look : register(b0) { uint at; uint words; uint was; uint now; uint found_at; };
 ByteAddressBuffer card : register(t0);

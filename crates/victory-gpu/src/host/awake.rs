@@ -22,7 +22,7 @@ use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObj
 use windows::core::Interface;
 
 /// About 2 ms at full clocks: 500 sends a second.
-const COUNT: &str = r#"
+pub(crate) const COUNT: &str = r#"
 #define RS "UAV(u0)"
 RWByteAddressBuffer sum : register(u0);
 [RootSignature(RS)]

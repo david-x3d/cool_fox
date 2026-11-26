@@ -64,6 +64,8 @@ pub mod queue;
 pub mod replay;
 #[cfg(windows)]
 mod residency;
+#[cfg(windows)]
+pub mod selftest;
 pub mod resource;
 pub mod root;
 #[cfg(windows)]

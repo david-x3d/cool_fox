@@ -153,6 +153,21 @@ enum Command {
     Replay(replay::Replay),
     /// Show the resolved configuration and check it.
     Config,
+    /// Test this host without the title: Wine/Proton, adapters, D3D12
+    /// features, every host shader, the Series S display composite, a
+    /// presented window, fences. Exit code 1 if a check failed.
+    #[cfg(windows)]
+    Diagnose {
+        /// Also write the report to this file.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Leave out the windowed present test.
+        #[arg(long)]
+        no_window: bool,
+        /// Frames presented in the present test.
+        #[arg(long, default_value_t = 180)]
+        frames: u32,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -230,7 +245,23 @@ fn main() -> Result<()> {
         #[cfg(all(windows, feature = "diagnostics"))]
         Command::Replay(options) => replay::run(options),
         Command::Config => show_config(),
+        #[cfg(windows)]
+        Command::Diagnose { out, no_window, frames } => diagnose(out, !no_window, frames),
     }
+}
+
+#[cfg(windows)]
+fn diagnose(out: Option<PathBuf>, window: bool, frames: u32) -> Result<()> {
+    let report = victory_gpu::selftest::run(victory_gpu::selftest::Options { window, frames });
+    print!("{}", report.text);
+    if let Some(path) = out {
+        std::fs::write(&path, &report.text)?;
+        println!("\nreport written to {}", path.display());
+    }
+    if report.failed > 0 {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 fn show_config() -> Result<()> {

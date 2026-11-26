@@ -900,7 +900,10 @@ fn create() -> windows::core::Result<Host> {
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
             tracing::info!("host device on the software adapter (WARP)");
         } else {
-            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+            match named_adapter() {
+                Some(adapter) => D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?,
+                None => D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?,
+            }
             // Whether a GPU hang ends the run or freezes the PC (#1054).
             crate::tdr::log();
         }
@@ -966,6 +969,16 @@ fn create() -> windows::core::Result<Host> {
         let adapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
             .and_then(|factory| factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()))
             .ok();
+        if let Some(Ok(d)) = adapter.as_ref().map(|a| a.GetDesc1()) {
+            tracing::info!(
+                adapter = %String::from_utf16_lossy(&d.Description).trim_end_matches('\0'),
+                vendor = format_args!("{:04x}", d.VendorId),
+                device = format_args!("{:04x}", d.DeviceId),
+                vram_mb = d.DedicatedVideoMemory >> 20,
+                host = %victory_compat::platform::summary(),
+                "host adapter"
+            );
+        }
         tracing::info!("host D3D12 device ready");
         Ok(Host {
             device,
@@ -995,6 +1008,32 @@ impl Host {
         // SAFETY: a plain query.
         adapter.map_or(0, |a| unsafe { a.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0))
     }
+}
+
+/// The adapter `VICTORY_ADAPTER` names (a part of its description, any
+/// case), for hosts with more than one: with an integrated GPU enabled
+/// (Ryzen 7000 processors have one) the default adapter may not be the
+/// card. `None` (the default adapter) without the switch or a match.
+pub(crate) fn named_adapter() -> Option<IDXGIAdapter1> {
+    let wanted = std::env::var("VICTORY_ADAPTER").ok()?.to_lowercase();
+    // SAFETY: plain factory queries.
+    unsafe {
+        let factory = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        for i in 0.. {
+            let adapter = factory.EnumAdapters1(i).ok()?;
+            let Ok(d) = adapter.GetDesc1() else { continue };
+            let name = String::from_utf16_lossy(&d.Description).trim_end_matches('\0').to_owned();
+            if name.to_lowercase().contains(&wanted) {
+                tracing::info!(adapter = %name, "the host device goes on the adapter VICTORY_ADAPTER names");
+                return Some(adapter);
+            }
+        }
+        None
+    }
+    .or_else(|| {
+        tracing::warn!("no adapter matches VICTORY_ADAPTER: the default one is used");
+        None
+    })
 }
 
 /// DXGI may return hardware for `EnumWarpAdapter` (notably under Proton).
@@ -1274,12 +1313,12 @@ struct TwinUse {
 /// the host turns the same float into the same 24 bits. The step divided
 /// by 65535 is another float for 512 of the 65,536 steps (none under 257),
 /// and lands in another 24-bit step for 127 of them (none under 385).
-const PLANE_CORNERS: &str = r#"
+pub(crate) const PLANE_CORNERS: &str = r#"
 float4 corner(uint i : SV_VertexID) : SV_Position {
     return float4(float(i & 1) * 4.0 - 1.0, float(i >> 1) * 4.0 - 1.0, 0.0, 1.0);
 }
 "#;
-const PLANE_STEPS: &str = r#"
+pub(crate) const PLANE_STEPS: &str = r#"
 #define RS "DescriptorTable(SRV(t0), visibility = SHADER_VISIBILITY_PIXEL)"
 Texture2DArray<uint> twin : register(t0);
 [RootSignature(RS)]
@@ -1287,7 +1326,7 @@ float plane(float4 p : SV_Position) : SV_Depth {
     return float(twin.Load(int4(int2(p.xy), 0, 0))) * asfloat(0x37800080);
 }
 "#;
-const PLANE_FLOATS: &str = r#"
+pub(crate) const PLANE_FLOATS: &str = r#"
 #define RS "DescriptorTable(SRV(t0), visibility = SHADER_VISIBILITY_PIXEL)"
 Texture2DArray<float> twin : register(t0);
 [RootSignature(RS)]
@@ -3649,7 +3688,7 @@ pub(crate) mod indirects;
 #[cfg(feature = "diagnostics")]
 mod panel;
 mod place;
-mod send;
+pub(crate) mod send;
 pub(crate) use send::{goes_as_words, words_under};
 #[cfg(feature = "diagnostics")]
 pub(crate) mod spans;
@@ -8583,6 +8622,51 @@ fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
 
 const BUFFERS: u32 = 2;
 
+/// Logs the first frame presented, and presents that fail (the first ten,
+/// then every thousandth), with the device's removal reason: a window
+/// that stays white or black under Proton then shows in the log as either
+/// never presented to, or presented to and failing.
+fn note_present(
+    device: &ID3D12Device,
+    shown: &windows::core::HRESULT,
+    frame: u64,
+    (width, height, format): (u32, u32, DXGI_FORMAT),
+    composed: bool,
+) {
+    static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static FAILED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if shown.is_ok() {
+        if !FIRST.swap(true, Ordering::Relaxed) {
+            tracing::info!(
+                frame,
+                width,
+                height,
+                format = format.0,
+                composed,
+                host = %victory_compat::platform::summary(),
+                "first frame presented"
+            );
+        }
+        return;
+    }
+    let n = FAILED.fetch_add(1, Ordering::Relaxed) + 1;
+    if n <= 10 || n.is_multiple_of(1000) {
+        // SAFETY: a plain query.
+        let removed = unsafe { device.GetDeviceRemovedReason() }.err();
+        tracing::error!(
+            frame,
+            failures = n,
+            hr = format_args!("{:#010x}", shown.0 as u32),
+            error = %windows::core::Error::from_hresult(*shown),
+            removed = ?removed.as_ref().map(|e| format!("{e} ({:#010x})", e.code().0 as u32)),
+            "Present failed"
+        );
+        if removed.is_some() && n == 1 {
+            log_removal_context();
+        }
+    }
+}
+
 struct Presenter {
     swap_chain: IDXGISwapChain3,
     width: u32,
@@ -8596,6 +8680,9 @@ struct Presenter {
     hwnd: HWND,
     meter: Meter,
     composer: Option<crate::compose::Composer>,
+    /// The composer could not be made (its error, logged once): the base
+    /// plane is shown alone, and the composer is not made again each frame.
+    composer_failed: bool,
     #[cfg(feature = "diagnostics")]
     panel: panel::Panel,
 }
@@ -8975,11 +9062,19 @@ impl Host {
         }
         let state_u32 = state;
         let p = presenter.as_mut()?;
+        if planes.is_some() && p.composer_failed {
+            drop(presenter);
+            return self.present_planes(texture, state_u32, None, frame);
+        }
         if planes.is_some() && p.composer.is_none() {
             match crate::compose::Composer::new(self, format) {
                 Ok(c) => p.composer = Some(c),
                 Err(e) => {
-                    tracing::warn!(error = %e, "two-plane composer not made; showing base plane only");
+                    tracing::error!(
+                        error = %e,
+                        "two-plane composer not made (Series S display): showing the base plane only; `victory diagnose` tests it"
+                    );
+                    p.composer_failed = true;
                     drop(presenter);
                     return self.present_planes(texture, state_u32, None, frame);
                 }
@@ -9018,7 +9113,8 @@ impl Host {
             match crate::compose::Composer::new(self, format) {
                 Ok(c) => p.composer = Some(c),
                 Err(e) => {
-                    tracing::warn!(error = %e, "two-plane composer not made after resize; showing base plane only");
+                    tracing::error!(error = %e, "two-plane composer not made after resize; showing base plane only");
+                    p.composer_failed = true;
                     drop(presenter);
                     return self.present_planes(texture, state_u32, None, frame);
                 }
@@ -9207,7 +9303,8 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             crate::replay::record::present(texture, state);
             let mut showing = crate::timeline::span("the host's Present");
-            let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+            let shown = p.swap_chain.Present(0, DXGI_PRESENT(0));
+            note_present(&self.device, &shown, frame, (width, height, format), composed);
             showing.next("the frame meter");
             #[cfg(feature = "diagnostics")]
             p.panel.frame(p.meter.line_due());
@@ -9264,6 +9361,7 @@ impl Host {
                 hwnd,
                 meter: Meter::new(),
                 composer: None,
+                composer_failed: false,
                 #[cfg(feature = "diagnostics")]
                 panel: panel::Panel::new(),
             })
@@ -9717,7 +9815,7 @@ pub(crate) fn transition(
 }
 
 /// A window of the given client size, owned by its own message thread.
-fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
+pub(crate) fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("victory-window".into())
