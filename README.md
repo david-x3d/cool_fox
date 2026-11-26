@@ -13,6 +13,20 @@ The launcher selects Series S and the RTX-tested residency settings. It builds i
 
 To build from this checkout, install the pinned Rust toolchain and the MSVC C++ build tools with a Windows SDK, then run `cargo build --release --locked -p victory`. The same launcher finds `target\release\victory.exe`. The sections below describe the upstream AMD fork and its separate launcher.
 
+## Run it on Linux (Proton)
+
+```sh
+scripts/install-deps-arch.sh       # Arch / CachyOS, once
+scripts/build-release.sh           # cross-compiles victory.exe with cargo-xwin
+scripts/proton-run.sh diagnose     # tests the system without the game
+scripts/proton-run.sh run "/path/to/game/game_scarlett_master.exe"
+```
+
+Same Series S and pareto-residency settings as `Play-VIctory.cmd`, in a Wine
+prefix of its own. Quick start: [docs/cachyos-quickstart.md](docs/cachyos-quickstart.md);
+details: [docs/linux-proton.md](docs/linux-proton.md); what was changed for
+Proton and what is still unverified: [docs/proton-fixes.md](docs/proton-fixes.md).
+
 A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
 that runs an Xbox Series title natively on Windows from files the user supplies.
 This one is about **speed on AMD RDNA 3**: the world at 30 frames a second on
