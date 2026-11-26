@@ -110,6 +110,7 @@ configuration; every setting is an environment variable of this one process.
 | `--breadcrumbs`, `--no-breadcrumbs` | vkd3d-proton breadcrumbs (on in `diag`). |
 | `--launcher proton\|umu\|wine` | `proton` runs Proton's own script (default); `umu` uses `umu-run` (the Steam runtime container); `wine` runs Proton's Wine binary directly with vkd3d-proton/DXVK overrides, as upstream did. |
 | `--wayland` | Proton's Wayland driver (`PROTON_ENABLE_WAYLAND=1`). |
+| `--d3dcompiler FILE` | Your own 64-bit Microsoft `d3dcompiler_47.dll`, used instead of Wine's for this run (copied into the prefix, `d3dcompiler_47=n`). For when `diagnose` reports a host shader that Wine's compiler refuses even rewritten. |
 | `--set KEY=VALUE` | Any other variable. |
 | `--prefix DIR`, `--log-dir DIR`, `VICTORY_HOME` | Where things go (all must be outside this checkout: the asset policy). |
 | `--dry-run`, `-v` | Show, don't run; more output. |

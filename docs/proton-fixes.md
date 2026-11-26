@@ -181,10 +181,10 @@ questions), `no-upload-hvv` (no host-visible VRAM for upload heaps).
    Microsoft's compiler does; vkd3d-shader's HLSL support could not be
    tested here. `victory diagnose` reports each shader as "as written",
    "rewritten for Wine's compiler" or "failed", with the compiler's message.
-   If one fails, installing Microsoft's `d3dcompiler_47.dll` in the prefix
-   (`proton-run.sh wine winecfg`, or winetricks) and
-   `--set WINEDLLOVERRIDES=d3dcompiler_47=n` makes Wine use the same
-   compiler as Windows.
+   If one fails, `proton-run.sh --d3dcompiler /path/to/d3dcompiler_47.dll`
+   (your own 64-bit copy of Microsoft's compiler, e.g. from a Windows
+   install or the Windows SDK) puts it in the prefix and makes Wine use it
+   for that run, the same compiler as on Windows.
 2. Root descriptors read the same words through a rewritten structured
    buffer as through a byte address buffer (they are GPU addresses with no
    view, so this holds by construction). Every runtime shader of ours binds

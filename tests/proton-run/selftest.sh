@@ -111,6 +111,10 @@ check "--gpu none sets no filter" '[[ "$(last "r[\"env\"].get(\"VKD3D_FILTER_DEV
 check "--set KEY=VALUE" '[[ "$(last "r[\"env\"].get(\"VICTORY_TEST_SET\")")" == bar ]]'
 check "diag logs vkd3d-proton to the run's folder" '[[ "$(last "r[\"env\"][\"VKD3D_LOG_FILE\"]")" == "$HOME/.local/share/victory/logs/"*-diag/vkd3d.log ]]'
 
+printf 'MZfake' >"$WORK/d3dcompiler_47.dll"
+"$RUN" --d3dcompiler "$WORK/d3dcompiler_47.dll" --exe "$WORK/victory.exe" run "$GAME" >/dev/null 2>&1 || bad "run --d3dcompiler exited non-zero"
+check "--d3dcompiler overrides for this process" '[[ "$(last "r[\"env\"].get(\"WINEDLLOVERRIDES\")")" == "d3dcompiler_47=n" ]]'
+check "--d3dcompiler copies the DLL into the prefix" '[[ -f "$HOME/.local/share/victory/prefix/pfx/drive_c/windows/system32/d3dcompiler_47.dll" ]]'
 "$RUN" --exe "$WORK/victory.exe" diagnose >/dev/null 2>&1 || bad "diagnose exited non-zero"
 report="$HOME/.local/share/victory/logs/latest/diagnose-report.txt"
 check "diagnose writes one report with both halves" 'grep -q "^== Linux system ==" "$report" && grep -q "^VIctory diagnose" "$report"'

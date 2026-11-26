@@ -83,6 +83,9 @@ Options:
                       (default: on in diag, off in run).
   --launcher proton|umu|wine  How Wine is started (default: proton).
   --wayland           Proton's Wayland driver (PROTON_ENABLE_WAYLAND=1).
+  --d3dcompiler FILE  Use this Microsoft d3dcompiler_47.dll (64-bit, your own
+                      copy) instead of Wine's: copied into the prefix, and
+                      d3dcompiler_47=n for this process only.
   --set KEY=VALUE     Extra environment variable (repeatable).
   --log-dir DIR       Where logs go (default: \$VICTORY_HOME/logs).
   --dry-run           Print the environment and command; run nothing.
@@ -109,6 +112,7 @@ OPT_LAYERS=()
 OPT_BREADCRUMBS=""
 OPT_LAUNCHER="proton"
 OPT_WAYLAND=0
+OPT_D3DCOMPILER=""
 OPT_SET=()
 OPT_LOG_DIR=""
 OPT_DRY=0
@@ -129,7 +133,7 @@ parse_args() {
             --no-breadcrumbs) OPT_BREADCRUMBS=0 ;;
             --no-window) OPT_NO_WINDOW=1 ;;
             --proton | --prefix | --exe | --build | --console | --profile | --gpu | --nv | --disable-layer | \
-                --launcher | --set | --log-dir)
+                --launcher | --set | --log-dir | --d3dcompiler)
                 (($# >= 2)) || die "$1 needs a value"
                 local key="$1" value="$2"
                 shift
@@ -146,10 +150,11 @@ parse_args() {
                     --launcher) OPT_LAUNCHER="$value" ;;
                     --set) OPT_SET+=("$value") ;;
                     --log-dir) OPT_LOG_DIR="$value" ;;
+                    --d3dcompiler) OPT_D3DCOMPILER="$value" ;;
                 esac
                 ;;
             --proton=* | --prefix=* | --exe=* | --build=* | --console=* | --profile=* | --gpu=* | --nv=* | \
-                --disable-layer=* | --launcher=* | --set=* | --log-dir=*)
+                --disable-layer=* | --launcher=* | --set=* | --log-dir=* | --d3dcompiler=*)
                 local k="${1%%=*}" v="${1#*=}"
                 set -- "$k" "$v" "${@:2}"
                 continue
@@ -632,6 +637,22 @@ ensure_prefix() {
     fi
 }
 
+# Microsoft's compiler in the prefix, for this process only.
+apply_d3dcompiler() {
+    [[ -n "$OPT_D3DCOMPILER" ]] || return 0
+    [[ -f "$OPT_D3DCOMPILER" ]] || die "--d3dcompiler $OPT_D3DCOMPILER does not exist"
+    local magic
+    magic="$(head -c2 -- "$OPT_D3DCOMPILER")"
+    [[ "$magic" == MZ ]] || die "--d3dcompiler $OPT_D3DCOMPILER is not a Windows DLL"
+    local dest="$PREFIX/pfx/drive_c/windows/system32/d3dcompiler_47.dll"
+    if [[ "$OPT_DRY" != 1 ]]; then
+        mkdir -p "$(dirname -- "$dest")"
+        cp -f -- "$OPT_D3DCOMPILER" "$dest"
+    fi
+    append_env WINEDLLOVERRIDES "d3dcompiler_47=n" ";"
+    info "using Microsoft's d3dcompiler_47.dll ($OPT_D3DCOMPILER)"
+}
+
 # ---------------------------------------------------------------- launch --
 
 # Runs a Windows program with the built environment; output to $1 too.
@@ -722,6 +743,7 @@ cmd_run() {
     build_env "$mode"
     default_env VICTORY_GAME_DIR "$(to_win "$(dirname -- "$GAME_EXE")")"
     ensure_prefix
+    apply_d3dcompiler
     info "Proton $PROTON_VERSION ($PROTON_DIR)"
     info "VIctory  $VICTORY_BIN"
     info "game     $GAME_EXE ($OPT_CONSOLE, profile $OPT_PROFILE)"
@@ -818,6 +840,7 @@ cmd_diagnose() {
     new_log_dir diagnose
     build_env diagnose
     ensure_prefix
+    apply_d3dcompiler
     local report="$LOG_DIR/diagnose-report.txt" inner="$LOG_DIR/victory-diagnose.txt"
     info "diagnosing with Proton $PROTON_VERSION and $VICTORY_BIN"
     system_report >"$report" 2>&1
@@ -876,6 +899,7 @@ cmd_wine() {
     select_proton
     build_env wine
     ensure_prefix
+    apply_d3dcompiler
     launch "" "${POSITIONAL[@]}"
 }
 
